@@ -18,7 +18,7 @@ Registro breve de las decisiones que dan forma al proyecto: el contexto, lo que 
 ## 3. Tokens HMAC propios con rotación de claves
 
 - **Contexto:** confirmación de cuenta, restablecimiento de contraseña y cambio de correo necesitan enlaces firmados y con caducidad, y Jakarta EE no trae un equivalente a Data Protection.
-- **Decisión:** HMAC-SHA256 sobre un payload con propósito y caducidad. `TokenKeyStore` genera las claves, las persiste y las rota cada 90 días; el token de restablecimiento incluye el sello de seguridad, así que deja de servir en cuanto cambia la contraseña.
+- **Decisión:** HMAC-SHA256 sobre un payload con propósito y caducidad. `TokenKeyStore` genera las claves, las persiste y, al arrancar, las rota si la activa supera los 90 días; el token de restablecimiento incluye el sello de seguridad, así que deja de servir en cuanto cambia la contraseña.
 - **Descartado:** JWT con una librería externa (más superficie para un uso tan acotado) y tokens guardados en una tabla.
 
 ## 4. Bandeja de salida para los correos
@@ -38,3 +38,10 @@ Registro breve de las decisiones que dan forma al proyecto: el contexto, lo que 
 - **Contexto:** `RemoteIpValve` con su configuración por defecto confía en cualquier IP privada; detrás del NAT de Docker eso permitía a cualquier cliente falsear `X-Forwarded-For` y saltarse el límite por IP.
 - **Decisión:** un filtro propio que solo acepta `X-Forwarded-For`/`X-Forwarded-Proto` de las IPs o rangos de `TRUSTED_PROXIES` (vacío por defecto) y toma como IP del cliente la primera, de derecha a izquierda, que no es un proxy de confianza.
 - **Descartado:** configurar `internalProxies` de la válvula (expresiones regulares en `context.xml`, fuera del código y de las pruebas).
+
+## 7. Sesiones en memoria y una sola instancia
+
+- **Contexto:** Tomcat guarda las sesiones HTTP en la memoria del proceso; las versiones ASP.NET y PHP las guardan en MySQL.
+- **Decisión:** mantener las sesiones de Tomcat tal cual y ejecutar una sola instancia de la aplicación.
+- **Descartado:** un almacén de sesiones propio sobre MySQL. Añade una migración, serialización y configuración de Tomcat que no aportan nada al objetivo de practicar Servlets y JSP.
+- **Consecuencia:** reiniciar la aplicación cierra las sesiones abiertas, y con varias réplicas haría falta afinidad de sesión en el balanceador. La bandeja de salida y los contadores de intentos sí admiten varias réplicas.

@@ -4,11 +4,26 @@
 <%@ include file="/WEB-INF/views/template/nav.jsp" %>
 <div class="mt-3">
     <%@ include file="/WEB-INF/views/template/message.jsp" %>
-    <h4 class="text-center mb-1"><c:out value="${title}"/></h4>
+    <h1 class="h4 text-center mb-1"><c:out value="${title}"/></h1>
     <p class="text-center text-secondary">${result.totalCount} respuesta(s)</p>
 
     <c:if test="${result.totalCount == 0}">
         <p class="text-center text-secondary">Esta encuesta aún no tiene respuestas.</p>
+    </c:if>
+    <c:if test="${summary.totalCount > 0}">
+        <div class="card mb-4">
+            <div class="card-body">
+                <h2 class="card-title h5 text-center">Media: ${average} de 5</h2>
+                <c:forEach items="${summary.counts}" var="row">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="text-nowrap">${row.stars} <span class="stars" aria-hidden="true">&#9733;</span></span>
+                        <progress class="flex-grow-1" max="${summary.totalCount}" value="${row.count}"
+                                  aria-label="Respuestas con ${row.stars} estrellas"></progress>
+                        <span>${row.count}</span>
+                    </div>
+                </c:forEach>
+            </div>
+        </div>
     </c:if>
     <c:forEach items="${result.items}" var="item">
         <div class="card mb-3">

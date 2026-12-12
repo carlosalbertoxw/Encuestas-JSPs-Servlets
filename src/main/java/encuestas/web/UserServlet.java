@@ -23,6 +23,7 @@ import java.util.Map;
 public class UserServlet extends BaseServlet {
 
     private static final String DASHBOARD = "/Poll/Index";
+    private static final String RETURN_URL = "returnUrl";
 
     public UserServlet(App app) {
         super(app);
@@ -44,13 +45,13 @@ public class UserServlet extends BaseServlet {
     /** Inicio: acceso/registro para visitantes, o el perfil público si se pasa {@code ?profile=}. */
     private void index(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
-        if (!AuthService.isAuthenticated(request)) {
-            forward(request, response, "public/home.jsp", "Inicio");
-            return;
-        }
         String profile = param(request, "profile");
         if (profile.isEmpty()) {
-            redirect(request, response, DASHBOARD);
+            if (AuthService.isAuthenticated(request)) {
+                redirect(request, response, DASHBOARD);
+            } else {
+                forward(request, response, "public/home.jsp", "Inicio");
+            }
             return;
         }
         UserProfile userProfile = profile.length() > 25 ? null : app.getUsers().getProfileByUserName(profile);
@@ -61,13 +62,13 @@ public class UserServlet extends BaseServlet {
         request.setAttribute("result", app.getPolls().getPolls(userProfile.getUser().getId(),
                 pageNumber(request), PagedResult.DEFAULT_PAGE_SIZE));
         request.setAttribute("profileUserName", userProfile.getUserName());
-        forward(request, response, "session/profile.jsp",
+        forward(request, response, "public/profile.jsp",
                 userProfile.getName() + " (" + userProfile.getUserName() + ")");
     }
 
     private void login(HttpServletRequest request, HttpServletResponse response) throws IOException {
         if (AuthService.isAuthenticated(request)) {
-            redirect(request, response, DASHBOARD);
+            redirectToRequestedPage(request, response);
             return;
         }
         String email = param(request, "email");
@@ -77,17 +78,23 @@ public class UserServlet extends BaseServlet {
             return;
         }
         switch (app.getAuth().login(request, email, password)) {
-            case SUCCESS -> redirect(request, response, DASHBOARD);
+            case SUCCESS -> redirectToRequestedPage(request, response);
             case EMAIL_NOT_CONFIRMED -> rejectLogin(request, response, email, Messages.EMAIL_NOT_CONFIRMED);
             case LOCKED_OUT -> rejectLogin(request, response, email, Messages.ACCOUNT_LOCKED);
             default -> rejectLogin(request, response, email, Messages.INVALID_CREDENTIALS);
         }
     }
 
+    /** Vuelve a la página que se pidió sin sesión, o al tablero. */
+    private void redirectToRequestedPage(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String returnUrl = param(request, RETURN_URL);
+        redirect(request, response, Validation.isLocalPath(returnUrl) ? returnUrl : DASHBOARD);
+    }
+
     private void rejectLogin(HttpServletRequest request, HttpServletResponse response,
                              String email, String message) throws IOException {
         setFlash(request, message);
-        setFlashOld(request, Map.of("form", "sign-in", "email", email));
+        setFlashOld(request, Map.of("form", "sign-in", "email", email, RETURN_URL, param(request, RETURN_URL)));
         redirect(request, response, "/User/Index");
     }
 
@@ -98,7 +105,7 @@ public class UserServlet extends BaseServlet {
         }
         String email = param(request, "email");
         String password = password(request, "password");
-        if (!Validation.isEmail(email) || !Validation.isPassword(password)
+        if (!Validation.isEmail(email) || !Validation.isNewPassword(password)
                 || !password.equals(password(request, "re_password"))) {
             setFlash(request, Messages.VALIDATION_ERROR);
             setFlashOld(request, Map.of("form", "sign-up", "email", email));
@@ -159,7 +166,7 @@ public class UserServlet extends BaseServlet {
     private void resetPassword(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String token = param(request, "token");
         String newPassword = password(request, "new_password");
-        if (!Validation.isPassword(newPassword) || !newPassword.equals(password(request, "re_new_password"))) {
+        if (!Validation.isNewPassword(newPassword) || !newPassword.equals(password(request, "re_new_password"))) {
             setFlash(request, Messages.VALIDATION_ERROR);
             redirect(request, response, "/User/ResetPassword?token=" + encode(token));
             return;

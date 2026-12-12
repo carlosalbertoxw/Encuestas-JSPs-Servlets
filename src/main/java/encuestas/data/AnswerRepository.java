@@ -7,17 +7,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import java.util.Map;
 import javax.sql.DataSource;
 
 /**
  * Acceso a datos de respuestas, con listado paginado para el dueño de la encuesta.
  */
 public class AnswerRepository {
-
-    private static final Logger LOGGER = Logger.getLogger(AnswerRepository.class.getName());
 
     private final DataSource dataSource;
 
@@ -26,27 +24,25 @@ public class AnswerRepository {
     }
 
     public PagedResult<Answer> getAnswersForPoll(int pollId, int page, int pageSize) {
-        page = PagedResult.normalizePage(page);
-        pageSize = PagedResult.normalizePageSize(pageSize);
+        int safeSize = PagedResult.normalizePageSize(pageSize);
         List<Answer> answers = new ArrayList<>();
-        long total = 0;
         try (Connection connection = dataSource.getConnection()) {
+            long total;
             try (PreparedStatement statement = connection.prepareStatement(
                     "SELECT COUNT(*) FROM a_answers WHERE a_poll_key=?")) {
                 statement.setInt(1, pollId);
                 try (ResultSet rs = statement.executeQuery()) {
-                    if (rs.next()) {
-                        total = rs.getLong(1);
-                    }
+                    total = rs.next() ? rs.getLong(1) : 0;
                 }
             }
+            int safePage = PagedResult.normalizePage(page, safeSize, total);
             try (PreparedStatement statement = connection.prepareStatement(
                     "SELECT a.a_key, a.a_stars, a.a_comment, a.a_poll_key, a.a_user_key, up.u_p_user_name "
                             + "FROM a_answers AS a JOIN a_users_profiles AS up ON a.a_user_key=up.u_p_key "
                             + "WHERE a.a_poll_key=? ORDER BY a.a_key DESC LIMIT ? OFFSET ?")) {
                 statement.setInt(1, pollId);
-                statement.setInt(2, pageSize);
-                statement.setInt(3, (page - 1) * pageSize);
+                statement.setInt(2, safeSize);
+                statement.setInt(3, (safePage - 1) * safeSize);
                 try (ResultSet rs = statement.executeQuery()) {
                     while (rs.next()) {
                         Answer answer = new Answer();
@@ -60,10 +56,28 @@ public class AnswerRepository {
                     }
                 }
             }
+            return new PagedResult<>(answers, safePage, safeSize, total);
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al consultar las respuestas", e);
+            throw new IllegalStateException("Error al consultar las respuestas", e);
         }
-        return new PagedResult<>(answers, page, pageSize, total);
+    }
+
+    /** Cuántas respuestas recibió la encuesta con cada calificación. */
+    public AnswerSummary getSummaryForPoll(int pollId) {
+        Map<Integer, Long> countByStars = new HashMap<>();
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT a_stars, COUNT(*) FROM a_answers WHERE a_poll_key=? GROUP BY a_stars")) {
+            statement.setInt(1, pollId);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    countByStars.put(rs.getInt(1), rs.getLong(2));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Error al consultar el resumen de respuestas", e);
+        }
+        return AnswerSummary.of(countByStars);
     }
 
     /** La clave única (encuesta, usuario) hace que el segundo intento devuelva DUPLICATE. */
@@ -75,12 +89,11 @@ public class AnswerRepository {
             statement.setString(2, answer.getComment());
             statement.setInt(3, answer.getPollId());
             statement.setInt(4, answer.getUserId());
-            return statement.executeUpdate() == 1 ? RepositoryResult.SUCCESS : RepositoryResult.ERROR;
+            return statement.executeUpdate() == 1 ? RepositoryResult.SUCCESS : RepositoryResult.NOT_FOUND;
         } catch (SQLIntegrityConstraintViolationException e) {
             return RepositoryResult.DUPLICATE;
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al guardar la respuesta", e);
-            return RepositoryResult.ERROR;
+            throw new IllegalStateException("Error al guardar la respuesta", e);
         }
     }
 }

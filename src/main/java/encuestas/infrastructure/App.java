@@ -59,7 +59,8 @@ public final class App {
                 : TokenKeyStore.loadOrCreate(Path.of(config.getKeysDir()).resolve("token-keys.txt")));
 
         AttemptCounterStore counters = new DbAttemptCounterStore(database.getDataSource());
-        this.auth = new AuthService(users, passwords, new AccountLockout(counters));
+        AccountLockout lockout = new AccountLockout(counters);
+        this.auth = new AuthService(users, passwords, lockout);
         this.authRateLimiter = new RateLimiter(counters, "auth", config.getAuthRateLimit(), Duration.ofMinutes(1));
         this.emailChangeRateLimiter = new RateLimiter(counters, "email-change",
                 config.getEmailChangeRateLimit(), Duration.ofHours(1));
@@ -71,7 +72,7 @@ public final class App {
         }
         EmailSender sender = new SmtpEmailSender(config.getSmtp());
         EmailOutbox outbox = new EmailOutbox(database.getDataSource());
-        this.accounts = new AccountService(users, passwords, tokens, outbox, stampCache, config.getBaseUrl());
+        this.accounts = new AccountService(users, passwords, lockout, tokens, outbox, stampCache, config.getBaseUrl());
         this.backgroundJobs = new BackgroundJobs(outbox, sender, database.getDataSource());
     }
 

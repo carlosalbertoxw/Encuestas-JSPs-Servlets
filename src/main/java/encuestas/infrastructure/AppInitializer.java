@@ -8,6 +8,7 @@ import encuestas.web.UserServlet;
 import encuestas.web.filter.AuthFilter;
 import encuestas.web.filter.CsrfFilter;
 import encuestas.web.filter.EncodingFilter;
+import encuestas.web.filter.HttpsRedirectFilter;
 import encuestas.web.filter.ProxyHeadersFilter;
 import encuestas.web.filter.RequestIdFilter;
 import encuestas.web.filter.SecurityHeadersFilter;
@@ -75,8 +76,11 @@ public class AppInitializer implements ServletContextListener {
         addFilter(context, "encoding", new EncodingFilter(), "/*");
         // Antes que el resto: fija la IP y el esquema reales que usan el límite de peticiones y HSTS.
         addFilter(context, "proxyHeaders", new ProxyHeadersFilter(app.getConfig().getTrustedProxies()), "/*");
+        if (app.getConfig().isForceHttps()) {
+            addFilter(context, "httpsRedirect", new HttpsRedirectFilter(app.getConfig().getBaseUrl()), "/*");
+        }
         addFilter(context, "securityHeaders", new SecurityHeadersFilter(app.getConfig().isDevelopment()), "/*");
-        addFilter(context, "securityStamp", new SecurityStampFilter(app.getUsers(), app.getStampCache()), "/*");
+        addFilter(context, "securityStamp", new SecurityStampFilter(app.getUsers(), app.getStampCache()), APP_PATHS);
         addFilter(context, "csrf", new CsrfFilter(), APP_PATHS);
         addFilter(context, "auth", new AuthFilter(), "/Account/*", "/Poll/*", "/Answer/*");
     }

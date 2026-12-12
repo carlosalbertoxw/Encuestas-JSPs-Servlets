@@ -7,8 +7,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import javax.sql.DataSource;
 
 /**
@@ -16,8 +14,6 @@ import javax.sql.DataSource;
  * nadie pueda editar o borrar encuestas ajenas manipulando el id.
  */
 public class PollRepository {
-
-    private static final Logger LOGGER = Logger.getLogger(PollRepository.class.getName());
 
     private static final String COLUMNS = "p_key, p_title, p_description, p_position, p_user_key";
 
@@ -29,11 +25,10 @@ public class PollRepository {
 
     /** Página de encuestas del usuario, ordenadas por posición. */
     public PagedResult<Poll> getPolls(int userId, int page, int pageSize) {
-        int safePage = PagedResult.normalizePage(page);
         int safeSize = PagedResult.normalizePageSize(pageSize);
         List<Poll> polls = new ArrayList<>();
-        long total = 0;
         try (Connection connection = dataSource.getConnection()) {
+            long total;
             try (PreparedStatement statement = connection.prepareStatement(
                     "SELECT COUNT(*) FROM a_polls WHERE p_user_key=?")) {
                 statement.setInt(1, userId);
@@ -41,6 +36,7 @@ public class PollRepository {
                     total = rs.next() ? rs.getLong(1) : 0;
                 }
             }
+            int safePage = PagedResult.normalizePage(page, safeSize, total);
             try (PreparedStatement statement = connection.prepareStatement("SELECT " + COLUMNS
                     + " FROM a_polls WHERE p_user_key=? ORDER BY p_position ASC, p_key ASC LIMIT ? OFFSET ?")) {
                 statement.setInt(1, userId);
@@ -52,10 +48,10 @@ public class PollRepository {
                     }
                 }
             }
+            return new PagedResult<>(polls, safePage, safeSize, total);
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al consultar las encuestas", e);
+            throw new IllegalStateException("Error al consultar las encuestas", e);
         }
-        return new PagedResult<>(polls, safePage, safeSize, total);
     }
 
     /** Encuesta por id restringida a su dueño (para editar/borrar/ver respuestas). */
@@ -69,8 +65,7 @@ public class PollRepository {
                 return rs.next() ? mapPoll(rs) : null;
             }
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al consultar la encuesta", e);
-            return null;
+            throw new IllegalStateException("Error al consultar la encuesta", e);
         }
     }
 
@@ -84,8 +79,7 @@ public class PollRepository {
                 return rs.next() ? mapPoll(rs) : null;
             }
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al consultar la encuesta", e);
-            return null;
+            throw new IllegalStateException("Error al consultar la encuesta", e);
         }
     }
 
@@ -99,8 +93,7 @@ public class PollRepository {
             statement.setInt(4, poll.getUserId());
             return statement.executeUpdate() == 1;
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al guardar la encuesta", e);
-            return false;
+            throw new IllegalStateException("Error al guardar la encuesta", e);
         }
     }
 
@@ -115,8 +108,7 @@ public class PollRepository {
             statement.setInt(5, poll.getUserId());
             return statement.executeUpdate() == 1;
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al actualizar la encuesta", e);
-            return false;
+            throw new IllegalStateException("Error al actualizar la encuesta", e);
         }
     }
 
@@ -128,8 +120,7 @@ public class PollRepository {
             statement.setInt(2, userId);
             return statement.executeUpdate() == 1;
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al borrar la encuesta", e);
-            return false;
+            throw new IllegalStateException("Error al borrar la encuesta", e);
         }
     }
 

@@ -1,8 +1,10 @@
 package encuestas.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import encuestas.service.AccountLockout;
 import java.io.File;
 import java.io.IOException;
 import java.net.CookieManager;
@@ -49,6 +51,7 @@ class HttpFlowIT {
 
     private static final String PASSWORD = "Secreta123";
     private static final Pattern CSRF = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
+    private static final Pattern ANSWER_LINK = Pattern.compile("href=\"(/Answer/Add/[0-9]+)\"");
     private static final Pattern MAIL_LINK = Pattern.compile("(/(?:User|Account)/[A-Za-z]+\\?token=[A-Za-z0-9._%\\-]+)");
     private static final Pattern MAIL_SUMMARY = Pattern.compile("\"ID\":\"([^\"]+)\".*?\"Subject\":\"([^\"]*)\"");
     private static final List<String> PROPERTIES = List.of("APP_ENV", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER",
@@ -127,7 +130,7 @@ class HttpFlowIT {
     void protectedRoutesRedirectToHomeWithoutSession() throws Exception {
         HttpResponse<String> response = new Browser().get("/Poll/Index");
         assertEquals(302, response.statusCode());
-        assertTrue(location(response).endsWith("/User/Index"));
+        assertTrue(location(response).endsWith("/User/Index?returnUrl=%2FPoll%2FIndex"));
     }
 
     @Test
@@ -212,12 +215,113 @@ class HttpFlowIT {
     }
 
     @Test
+    void veryLongEmailIsRejectedAndAlsoLocked() throws Exception {
+        // 190 caracteres: válido (el máximo son 254), pero más largo que la clave del contador.
+        String email = "a".repeat(64) + "@" + "b".repeat(60) + "." + "c".repeat(60) + ".com";
+        Browser browser = new Browser();
+        for (int i = 0; i < AccountLockout.MAX_ATTEMPTS; i++) {
+            assertEquals(302, login(browser, email, "incorrecta").statusCode());
+            assertTrue(browser.get("/User/Index").body().contains("Correo o contraseña incorrectos"));
+        }
+        login(browser, email, "incorrecta");
+        assertTrue(browser.get("/User/Index").body().contains("Demasiados intentos fallidos"));
+    }
+
+    @Test
+    void pageBeyondTheLastShowsTheLastOne() throws Exception {
+        Browser browser = new Browser();
+        login(browser, "demo@encuestas.dev", "demo1234");
+        // En la segunda, (página - 1) × 10 no cabe en un entero de 32 bits.
+        for (String page : List.of("999", "300000000")) {
+            HttpResponse<String> response = browser.get("/Poll/Index?p=" + page);
+            assertEquals(200, response.statusCode());
+            assertTrue(response.body().contains("¿Qué te parece la aplicación?"), page);
+        }
+    }
+
+    @Test
+    void publicProfileIsVisibleWithoutSession() throws Exception {
+        String html = new Browser().get("/User/Index?profile=demo").body();
+        assertTrue(html.contains("Usuario Demo (demo)"));
+        assertTrue(html.contains("¿Qué te parece la aplicación?"));
+        assertFalse(html.contains("demo@encuestas.dev"));
+        assertEquals(404, new Browser().get("/User/Index?profile=no-existe").statusCode());
+    }
+
+    @Test
+    void signInReturnsToTheRequestedPollEvenAfterAFailedAttempt() throws Exception {
+        Browser browser = new Browser();
+        String pollPath = answerLink(browser);
+
+        String loginPage = URI.create(location(browser.get(pollPath))).toString();
+        assertTrue(browser.get(loginPage).body().contains("value=\"" + pollPath + "\""));
+        browser.post(loginPage, "/User/Login",
+                Map.of("email", "ana@encuestas.dev", "password", "incorrecta", "returnUrl", pollPath));
+        assertTrue(browser.get("/User/Index").body().contains("value=\"" + pollPath + "\""));
+
+        HttpResponse<String> response = browser.post("/User/Index", "/User/Login",
+                Map.of("email", "ana@encuestas.dev", "password", "ana12345", "returnUrl", pollPath));
+        assertTrue(location(response).endsWith(pollPath), location(response));
+    }
+
+    @Test
+    void signInNeverRedirectsToAnotherSite() throws Exception {
+        for (String url : List.of("https://malicioso.example/", "//malicioso.example/", "/\\malicioso.example/", "/\t/malicioso.example/")) {
+            HttpResponse<String> response = new Browser().post("/User/Index", "/User/Login",
+                    Map.of("email", "ana@encuestas.dev", "password", "ana12345", "returnUrl", url));
+            assertTrue(location(response).endsWith("/Poll/Index"), url);
+        }
+    }
+
+    @Test
+    void invalidAnswerKeepsTheComment() throws Exception {
+        Browser browser = new Browser();
+        login(browser, "ana@encuestas.dev", "ana12345");
+        String pollPath = answerLink(browser);
+
+        HttpResponse<String> response = browser.post(pollPath, pollPath,
+                Map.of("stars", "9", "comment", "Comentario que no debe <perderse>"));
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("Comentario que no debe &lt;perderse&gt;"));
+    }
+
+    @Test
+    void answersPageShowsTheSummary() throws Exception {
+        Browser browser = new Browser();
+        login(browser, "demo@encuestas.dev", "demo1234");
+        String html = browser.get(answerLink(browser).replace("/Add/", "/Answers/")).body();
+        assertTrue(html.contains("Media: 5.0 de 5"));
+        assertTrue(html.contains("aria-label=\"Respuestas con 1 estrellas\""));
+    }
+
+    @Test
+    void currentPasswordAlsoHasAnAttemptLimit() throws Exception {
+        String email = createConfirmedAccount();
+        Browser browser = new Browser();
+        login(browser, email, PASSWORD);
+        for (int i = 0; i < AccountLockout.MAX_ATTEMPTS; i++) {
+            browser.post("/Account/DeleteAccount", "/Account/DeleteAccount", Map.of("password", "incorrecta"));
+            assertTrue(browser.get("/Account/DeleteAccount").body().contains("La contraseña es incorrecta"));
+        }
+        // Ni siquiera la contraseña correcta sirve mientras dura el bloqueo.
+        browser.post("/Account/DeleteAccount", "/Account/DeleteAccount", Map.of("password", PASSWORD));
+        assertTrue(browser.get("/Account/DeleteAccount").body().contains("Demasiados intentos fallidos"));
+    }
+
+    @Test
     void unknownRoutesReturn404() throws Exception {
         assertEquals(404, new Browser().get("/User/NoExiste").statusCode());
         assertEquals(404, new Browser().get("/User/Index/1/2").statusCode());
     }
 
     // --- Utilidades ---
+
+    /** Ruta para responder la encuesta de ejemplo, tomada del perfil público de la cuenta demo. */
+    private static String answerLink(Browser browser) throws Exception {
+        Matcher matcher = ANSWER_LINK.matcher(browser.get("/User/Index?profile=demo").body());
+        assertTrue(matcher.find());
+        return matcher.group(1);
+    }
 
     private static String newEmail() {
         return "flujo-" + UUID.randomUUID().toString().replace("-", "") + "@test.com";

@@ -4,14 +4,14 @@
 <%@ include file="/WEB-INF/views/template/nav.jsp" %>
 <div class="mt-3">
     <%@ include file="/WEB-INF/views/template/message.jsp" %>
-    <h4 class="text-center mb-3"><c:out value="${title}"/></h4>
+    <h1 class="h4 text-center mb-3"><c:out value="${title}"/></h1>
     <c:if test="${result.totalCount == 0}">
         <p class="text-center text-secondary">Aún no tienes encuestas. Usa «Agregar encuesta» para crear la primera.</p>
     </c:if>
     <c:forEach items="${result.items}" var="item">
         <div class="card mb-3">
             <div class="card-body">
-                <h5 class="card-title"><c:out value="${item.title}"/></h5>
+                <h2 class="card-title h5"><c:out value="${item.title}"/></h2>
                 <p class="card-text"><c:out value="${item.description}"/></p>
             </div>
             <div class="card-footer d-flex flex-wrap gap-2">

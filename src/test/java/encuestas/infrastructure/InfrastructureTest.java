@@ -21,6 +21,16 @@ class InfrastructureTest {
     }
 
     @Test
+    void environmentIsProductionUnlessStated() {
+        System.setProperty("APP_BASE_URL", "https://encuestas.example.com");
+        try {
+            assertFalse(AppConfig.fromEnvironment().isDevelopment());
+        } finally {
+            System.clearProperty("APP_BASE_URL");
+        }
+    }
+
+    @Test
     void portsMustBeValidNumbers() {
         assertEquals(3306, AppConfig.parsePort("ENCUESTAS_TEST_PORT_UNSET", "3306"));
         System.setProperty("ENCUESTAS_TEST_PORT", "no-es-numero");

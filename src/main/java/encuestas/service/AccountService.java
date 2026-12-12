@@ -27,19 +27,29 @@ public class AccountService {
         ERROR
     }
 
+    /** Resultado de comprobar la contraseña actual. */
+    public enum PasswordCheck {
+        CORRECT,
+        INCORRECT,
+        /** Demasiadas contraseñas incorrectas seguidas (ver {@link AccountLockout}). */
+        LOCKED_OUT
+    }
+
     private static final Logger LOGGER = Logger.getLogger(AccountService.class.getName());
 
     private final UserRepository users;
     private final PasswordService passwords;
+    private final AccountLockout lockout;
     private final TokenService tokens;
     private final EmailOutbox outbox;
     private final SecurityStampCache stampCache;
     private final String baseUrl;
 
-    public AccountService(UserRepository users, PasswordService passwords, TokenService tokens,
-                          EmailOutbox outbox, SecurityStampCache stampCache, String baseUrl) {
+    public AccountService(UserRepository users, PasswordService passwords, AccountLockout lockout,
+                          TokenService tokens, EmailOutbox outbox, SecurityStampCache stampCache, String baseUrl) {
         this.users = users;
         this.passwords = passwords;
+        this.lockout = lockout;
         this.tokens = tokens;
         this.outbox = outbox;
         this.stampCache = stampCache;
@@ -109,9 +119,24 @@ public class AccountService {
         return ResetResult.SUCCESS;
     }
 
-    public boolean verifyPassword(int userId, String password) {
+    /**
+     * Comprueba la contraseña actual antes de un cambio sensible. Comparte el contador del inicio
+     * de sesión, para que una sesión robada no sirva para adivinarla por fuerza bruta.
+     */
+    public PasswordCheck verifyPassword(int userId, String password) {
         User user = users.getUser(userId);
-        return user != null && passwords.verify(user.getPasswordHash(), password) != PasswordService.Outcome.FAILED;
+        if (user == null) {
+            return PasswordCheck.INCORRECT;
+        }
+        if (!lockout.tryRegisterAttempt(user.getEmail())) {
+            LOGGER.log(Level.WARNING, "Contraseña actual bloqueada por exceso de intentos (usuario {0})", userId);
+            return PasswordCheck.LOCKED_OUT;
+        }
+        if (passwords.verify(user.getPasswordHash(), password) == PasswordService.Outcome.FAILED) {
+            return PasswordCheck.INCORRECT;
+        }
+        lockout.reset(user.getEmail());
+        return PasswordCheck.CORRECT;
     }
 
     /**

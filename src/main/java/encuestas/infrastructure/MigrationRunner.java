@@ -29,7 +29,7 @@ import javax.sql.DataSource;
 /**
  * Aplica al arrancar los scripts SQL de src/main/resources/db/migration (en orden por nombre)
  * y registra cada uno en la tabla {@code schemaversions}. Los scripts se descubren solos: para
- * evolucionar el esquema basta con agregar un archivo {@code V0003__descripcion.sql}. Nunca
+ * evolucionar el esquema basta con agregar un archivo {@code V0004__descripcion.sql}. Nunca
  * edites uno ya aplicado.
  */
 public final class MigrationRunner {

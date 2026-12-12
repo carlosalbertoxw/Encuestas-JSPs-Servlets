@@ -5,7 +5,7 @@
 <div class="row justify-content-center mt-3">
     <div class="col-md-8 col-lg-6">
         <%@ include file="/WEB-INF/views/template/message.jsp" %>
-        <h4 class="text-center mb-3"><c:out value="${title}"/></h4>
+        <h1 class="h4 text-center mb-3"><c:out value="${title}"/></h1>
         <div class="card">
             <div class="card-body">
                 <p class="text-danger">Esta acción es permanente: se eliminarán tu perfil, tus encuestas y sus respuestas.</p>

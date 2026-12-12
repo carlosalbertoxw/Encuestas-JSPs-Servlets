@@ -6,8 +6,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
@@ -16,13 +14,12 @@ import javax.sql.DataSource;
 
 /**
  * Bandeja de salida de correos (tabla {@code a_outbox}). Las peticiones solo encolan, así que
- * nunca esperan al SMTP ni fallan si está caído; {@code OutboxDispatcher} envía en segundo plano
+ * nunca esperan al SMTP ni fallan si está caído; {@code BackgroundJobs} envía en segundo plano
  * con reintentos y espera exponencial. Los mensajes enviados se borran (llevan tokens).
  */
 public class EmailOutbox {
 
     public static final int MAX_ATTEMPTS = 8;
-    private static final int BATCH_SIZE = 10;
     private static final Duration BASE_DELAY = Duration.ofSeconds(30);
     private static final Duration MAX_DELAY = Duration.ofHours(1);
     private static final Logger LOGGER = Logger.getLogger(EmailOutbox.class.getName());
@@ -53,29 +50,35 @@ public class EmailOutbox {
         signal.release();
     }
 
-    /** Espera hasta que se encole un mensaje o pase {@code timeout}. */
+    /** Espera hasta que se encole un mensaje, se llame a {@link #wakeUp} o pase {@code timeout}. */
     public void awaitMessages(Duration timeout) throws InterruptedException {
         if (signal.tryAcquire(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
             signal.drainPermits();
         }
     }
 
+    /** Despierta al despachador aunque no haya mensajes nuevos (p. ej. para que se detenga). */
+    public void wakeUp() {
+        signal.release();
+    }
+
     /**
-     * Envía un lote de mensajes pendientes. Las filas se bloquean con {@code SKIP LOCKED}, así
-     * que varias réplicas pueden despachar a la vez sin enviar dos veces el mismo correo.
+     * Envía el siguiente mensaje pendiente. La fila se bloquea con {@code SKIP LOCKED}, así que
+     * varias réplicas pueden despachar a la vez sin enviar dos veces el mismo correo. Cada mensaje
+     * va en su propia transacción: un fallo posterior no hace repetir los que ya salieron.
      *
-     * @return número de mensajes procesados (enviados o reprogramados)
+     * @return true si había un mensaje (enviado o reprogramado); false si no queda ninguno
      */
-    public int dispatchBatch(EmailSender sender) throws SQLException {
+    public boolean dispatchNext(EmailSender sender) throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try {
-                List<Message> messages = lockPending(connection);
-                for (Message message : messages) {
+                Message message = lockNext(connection);
+                if (message != null) {
                     send(connection, sender, message);
                 }
                 connection.commit();
-                return messages.size();
+                return message != null;
             } catch (SQLException | RuntimeException e) {
                 connection.rollback();
                 throw e;
@@ -91,47 +94,46 @@ public class EmailOutbox {
         return Duration.ofSeconds(Math.min(seconds, MAX_DELAY.toSeconds()));
     }
 
-    private static List<Message> lockPending(Connection connection) throws SQLException {
-        List<Message> messages = new ArrayList<>();
+    private static Message lockNext(Connection connection) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "SELECT o_key, o_recipient, o_subject, o_body, o_attempts FROM a_outbox "
                         + "WHERE o_failed_at IS NULL AND o_next_attempt_at <= UTC_TIMESTAMP() "
-                        + "ORDER BY o_key LIMIT ? FOR UPDATE SKIP LOCKED")) {
-            statement.setInt(1, BATCH_SIZE);
-            try (ResultSet rs = statement.executeQuery()) {
-                while (rs.next()) {
-                    messages.add(new Message(rs.getLong(1), rs.getString(2), rs.getString(3),
-                            rs.getString(4), rs.getInt(5)));
-                }
-            }
+                        + "ORDER BY o_key LIMIT 1 FOR UPDATE SKIP LOCKED");
+             ResultSet rs = statement.executeQuery()) {
+            return rs.next()
+                    ? new Message(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getInt(5))
+                    : null;
         }
-        return messages;
     }
 
     private static void send(Connection connection, EmailSender sender, Message message) throws SQLException {
         try {
             sender.send(message.recipient(), message.subject(), message.body());
-            try (PreparedStatement statement = connection.prepareStatement("DELETE FROM a_outbox WHERE o_key=?")) {
-                statement.setLong(1, message.id());
-                statement.executeUpdate();
-            }
         } catch (RuntimeException e) {
-            int attempts = message.attempts() + 1;
-            boolean failed = attempts >= MAX_ATTEMPTS;
-            // El destinatario no se registra: es un dato personal.
-            LOGGER.log(Level.WARNING, "Fallo al enviar el correo " + message.id()
-                    + " (intento " + attempts + "/" + MAX_ATTEMPTS + ")", e);
-            try (PreparedStatement statement = connection.prepareStatement(
-                    "UPDATE a_outbox SET o_attempts=?, o_last_error=?, "
-                            + "o_next_attempt_at=UTC_TIMESTAMP() + INTERVAL ? SECOND, "
-                            + "o_failed_at=IF(?, UTC_TIMESTAMP(), NULL) WHERE o_key=?")) {
-                statement.setInt(1, attempts);
-                statement.setString(2, truncate(String.valueOf(e.getMessage()), 200));
-                statement.setLong(3, backoff(attempts).toSeconds());
-                statement.setBoolean(4, failed);
-                statement.setLong(5, message.id());
-                statement.executeUpdate();
-            }
+            reschedule(connection, message, e);
+            return;
+        }
+        try (PreparedStatement statement = connection.prepareStatement("DELETE FROM a_outbox WHERE o_key=?")) {
+            statement.setLong(1, message.id());
+            statement.executeUpdate();
+        }
+    }
+
+    private static void reschedule(Connection connection, Message message, RuntimeException error) throws SQLException {
+        int attempts = message.attempts() + 1;
+        // El destinatario no se registra: es un dato personal.
+        LOGGER.log(Level.WARNING, "Fallo al enviar el correo " + message.id()
+                + " (intento " + attempts + "/" + MAX_ATTEMPTS + ")", error);
+        try (PreparedStatement statement = connection.prepareStatement(
+                "UPDATE a_outbox SET o_attempts=?, o_last_error=?, "
+                        + "o_next_attempt_at=UTC_TIMESTAMP() + INTERVAL ? SECOND, "
+                        + "o_failed_at=IF(?, UTC_TIMESTAMP(), NULL) WHERE o_key=?")) {
+            statement.setInt(1, attempts);
+            statement.setString(2, truncate(String.valueOf(error.getMessage()), 200));
+            statement.setLong(3, backoff(attempts).toSeconds());
+            statement.setBoolean(4, attempts >= MAX_ATTEMPTS);
+            statement.setLong(5, message.id());
+            statement.executeUpdate();
         }
     }
 

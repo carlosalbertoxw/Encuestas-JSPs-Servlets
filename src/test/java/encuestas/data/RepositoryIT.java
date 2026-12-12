@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import encuestas.infrastructure.BackgroundJobs;
 import encuestas.infrastructure.MigrationRunner;
 import encuestas.model.Answer;
 import encuestas.model.Poll;
@@ -14,15 +16,19 @@ import encuestas.model.UserProfile;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mysql.MySQLContainer;
 
 /**
  * Pruebas de integración de los repositorios contra un MySQL 8.4 real y efímero
@@ -174,6 +180,13 @@ class RepositoryIT {
         assertEquals(2, page2.getItems().size());
         assertTrue(page2.isHasPrevious());
         assertFalse(page2.isHasNext());
+
+        // Una página posterior a la última devuelve la última; el resumen cuenta todas las respuestas.
+        assertEquals(2, answers.getAnswersForPoll(poll.getId(), Integer.MAX_VALUE, 10).getPage());
+        AnswerSummary summary = answers.getSummaryForPoll(poll.getId());
+        assertEquals(12, summary.getTotalCount());
+        assertEquals(List.of(2L, 2L, 2L, 3L, 3L), summary.getCounts().stream().map(AnswerSummary.StarCount::count).toList());
+        assertEquals(2.75, summary.getAverage());
     }
 
     @Test
@@ -246,11 +259,48 @@ class RepositoryIT {
     void attemptCountersIncrementAndReset() {
         DbAttemptCounterStore store = new DbAttemptCounterStore(database.getDataSource());
         Duration window = Duration.ofMinutes(1);
-        store.increment("prueba:contador", window);
-        store.increment("prueba:contador", window);
-        assertEquals(2, store.count("prueba:contador", window));
+        assertEquals(1, store.increment("prueba:contador", window));
+        assertEquals(2, store.increment("prueba:contador", window));
         store.reset("prueba:contador");
-        assertEquals(0, store.count("prueba:contador", window));
+        assertEquals(1, store.increment("prueba:contador", window));
+    }
+
+    @Test
+    void databaseErrorsAreNotMistakenForMissingData() {
+        Database closed = new Database(MYSQL.getHost(), MYSQL.getFirstMappedPort(),
+                "encuestas", "encuestas", "encuestas");
+        closed.close();
+        // Si devolviera null, el filtro del sello de seguridad cerraría la sesión del usuario.
+        assertThrows(IllegalStateException.class, () -> new UserRepository(closed.getDataSource()).getSecurityStamp(1));
+        assertThrows(IllegalStateException.class, () -> new PollRepository(closed.getDataSource()).getPolls(1, 1, 10));
+    }
+
+    @Test
+    void stoppingWaitsForTheEmailBeingSent() throws Exception {
+        EmailOutbox outbox = new EmailOutbox(database.getDataSource());
+        outbox.enqueue("outbox-apagado@pruebas.dev", "Asunto", "<p>Hola</p>");
+        CountDownLatch sending = new CountDownLatch(1);
+        List<String> sent = new CopyOnWriteArrayList<>();
+        BackgroundJobs jobs = new BackgroundJobs(outbox, (to, subject, body) -> {
+            sending.countDown();
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException("Envío interrumpido", e);
+            }
+            sent.add(to);
+        }, database.getDataSource());
+
+        jobs.start();
+        assertTrue(sending.await(10, TimeUnit.SECONDS));
+        jobs.stop();
+
+        // Salió una vez y quedó borrado: al volver a arrancar no se repite.
+        assertEquals(1, Collections.frequency(sent, "outbox-apagado@pruebas.dev"));
+        while (outbox.dispatchNext((to, subject, body) -> sent.add(to))) {
+            // Vacía la bandeja.
+        }
+        assertEquals(1, Collections.frequency(sent, "outbox-apagado@pruebas.dev"));
     }
 
     @Test
@@ -258,17 +308,17 @@ class RepositoryIT {
         EmailOutbox outbox = new EmailOutbox(database.getDataSource());
         List<String> sent = new ArrayList<>();
         outbox.enqueue("outbox-ok@pruebas.dev", "Asunto", "<p>Hola</p>");
-        while (outbox.dispatchBatch((to, subject, body) -> sent.add(to)) > 0) {
+        while (outbox.dispatchNext((to, subject, body) -> sent.add(to))) {
             // Vacía la bandeja.
         }
         assertTrue(sent.contains("outbox-ok@pruebas.dev"));
 
         outbox.enqueue("outbox-falla@pruebas.dev", "Asunto", "<p>Hola</p>");
-        outbox.dispatchBatch((to, subject, body) -> {
+        outbox.dispatchNext((to, subject, body) -> {
             throw new IllegalStateException("SMTP no disponible");
         });
-        // Reprogramado para más tarde: el siguiente lote no lo vuelve a intentar enseguida.
-        assertEquals(0, outbox.dispatchBatch((to, subject, body) -> sent.add(to)));
+        // Reprogramado para más tarde: el siguiente envío no lo vuelve a intentar enseguida.
+        assertFalse(outbox.dispatchNext((to, subject, body) -> sent.add(to)));
         assertFalse(sent.contains("outbox-falla@pruebas.dev"));
         assertEquals(Duration.ofSeconds(30), EmailOutbox.backoff(1));
         assertEquals(Duration.ofHours(1), EmailOutbox.backoff(20));

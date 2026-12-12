@@ -21,12 +21,15 @@ public final class BackgroundJobs {
     private static final Duration POLL_INTERVAL = Duration.ofSeconds(15);
     private static final Duration ERROR_DELAY = Duration.ofSeconds(30);
     private static final Duration CLEANUP_INTERVAL = Duration.ofHours(1);
+    /** Margen para terminar el correo en curso (el SMTP espera 10 s como máximo por operación). */
+    private static final Duration STOP_TIMEOUT = Duration.ofSeconds(12);
 
     private final EmailOutbox outbox;
     private final EmailSender sender;
     private final DataSource dataSource;
     private Thread dispatcher;
     private Thread cleanup;
+    private volatile boolean stopping;
 
     public BackgroundJobs(EmailOutbox outbox, EmailSender sender, DataSource dataSource) {
         this.outbox = outbox;
@@ -39,34 +42,49 @@ public final class BackgroundJobs {
         cleanup = Thread.ofVirtual().name("encuestas-cleanup").start(this::cleanupLoop);
     }
 
+    /**
+     * Detiene las tareas. Al despachador se le pide que pare y se espera a que termine el correo en
+     * curso: interrumpirlo cortaría la conexión a medias y un correo ya enviado volvería a salir.
+     */
     public void stop() {
-        for (Thread thread : new Thread[]{dispatcher, cleanup}) {
-            if (thread != null) {
-                thread.interrupt();
-                try {
-                    thread.join(Duration.ofSeconds(5));
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }
+        stopping = true;
+        if (dispatcher != null) {
+            outbox.wakeUp();
+            join(dispatcher, STOP_TIMEOUT);
+            dispatcher.interrupt();
+        }
+        if (cleanup != null) {
+            cleanup.interrupt();
+            join(cleanup, STOP_TIMEOUT);
+        }
+    }
+
+    private static void join(Thread thread, Duration timeout) {
+        try {
+            thread.join(timeout);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
     private void dispatchLoop() {
-        while (!Thread.currentThread().isInterrupted()) {
+        while (!stopping) {
             try {
-                while (outbox.dispatchBatch(sender) > 0) {
-                    // Sigue mientras haya mensajes listos para enviar.
+                Duration delay = POLL_INTERVAL;
+                try {
+                    while (!stopping && outbox.dispatchNext(sender)) {
+                        // Sigue mientras haya mensajes listos para enviar.
+                    }
+                } catch (SQLException | RuntimeException e) {
+                    // P. ej. la base de datos no responde: se reintenta más tarde sin detener el hilo.
+                    LOGGER.log(Level.SEVERE, "Error al procesar la bandeja de salida de correos", e);
+                    delay = ERROR_DELAY;
                 }
-                outbox.awaitMessages(POLL_INTERVAL);
+                if (!stopping) {
+                    outbox.awaitMessages(delay);
+                }
             } catch (InterruptedException e) {
                 return;
-            } catch (SQLException | RuntimeException e) {
-                // P. ej. la base de datos no responde: se reintenta más tarde sin detener el hilo.
-                LOGGER.log(Level.SEVERE, "Error al procesar la bandeja de salida de correos", e);
-                if (!sleep(ERROR_DELAY)) {
-                    return;
-                }
             }
         }
     }

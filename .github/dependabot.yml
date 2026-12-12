@@ -4,6 +4,17 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # Los artefactos que se publican juntos se actualizan en un solo PR.
+    groups:
+      tomcat-embed:
+        patterns:
+          - "org.apache.tomcat.embed:*"
+      testcontainers:
+        patterns:
+          - "org.testcontainers:*"
+      slf4j:
+        patterns:
+          - "org.slf4j:*"
   - package-ecosystem: docker
     directory: "/"
     schedule:

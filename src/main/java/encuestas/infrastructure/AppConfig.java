@@ -24,6 +24,7 @@ public final class AppConfig {
     private final TrustedProxies trustedProxies;
     private final int authRateLimit;
     private final int emailChangeRateLimit;
+    private final boolean forceHttps;
 
     private AppConfig(Builder builder) {
         this.dbHost = builder.dbHost;
@@ -39,11 +40,14 @@ public final class AppConfig {
         this.trustedProxies = builder.trustedProxies;
         this.authRateLimit = builder.authRateLimit;
         this.emailChangeRateLimit = builder.emailChangeRateLimit;
+        this.forceHttps = builder.forceHttps;
     }
 
     public static AppConfig fromEnvironment() {
         Builder builder = new Builder();
-        builder.development = "Development".equalsIgnoreCase(env("APP_ENV", "Development"));
+        // Production si no se indica: olvidar la variable en un servidor no debe insertar cuentas de
+        // demostración ni relajar la cookie de sesión.
+        builder.development = "Development".equalsIgnoreCase(env("APP_ENV", "Production"));
         builder.dbHost = env("DB_HOST", "localhost");
         builder.dbPort = parsePort("DB_PORT", "3306");
         builder.dbName = env("DB_NAME", "encuestas");
@@ -68,6 +72,7 @@ public final class AppConfig {
         // correo por usuario y hora). Las pruebas los amplían.
         builder.authRateLimit = parsePositive("RATE_LIMIT_AUTH", "10");
         builder.emailChangeRateLimit = parsePositive("RATE_LIMIT_EMAIL_CHANGE", "3");
+        builder.forceHttps = !builder.development && Boolean.parseBoolean(env("FORCE_HTTPS", "false"));
         return new AppConfig(builder);
     }
 
@@ -180,6 +185,11 @@ public final class AppConfig {
         return emailChangeRateLimit;
     }
 
+    /** Redirige http a https; nunca en Development. */
+    public boolean isForceHttps() {
+        return forceHttps;
+    }
+
     private static final class Builder {
         private String dbHost;
         private int dbPort;
@@ -194,5 +204,6 @@ public final class AppConfig {
         private TrustedProxies trustedProxies;
         private int authRateLimit;
         private int emailChangeRateLimit;
+        private boolean forceHttps;
     }
 }
