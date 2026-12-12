@@ -8,16 +8,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
 import java.sql.Statement;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import javax.sql.DataSource;
 
 /**
  * Acceso a datos de cuentas y perfiles con sentencias preparadas sobre el pool.
  */
 public class UserRepository {
-
-    private static final Logger LOGGER = Logger.getLogger(UserRepository.class.getName());
 
     private static final String USER_COLUMNS =
             "u.u_key, u.u_email, u.u_email_confirmed, u.u_pending_email, u.u_password, u.u_security_stamp";
@@ -68,8 +64,7 @@ public class UserRepository {
                 connection.setAutoCommit(true);
             }
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al crear la cuenta", e);
-            return RepositoryResult.ERROR;
+            throw new IllegalStateException("Error al crear la cuenta", e);
         }
     }
 
@@ -82,8 +77,7 @@ public class UserRepository {
                 return rs.next() ? mapUser(rs) : null;
             }
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al consultar la cuenta", e);
-            return null;
+            throw new IllegalStateException("Error al consultar la cuenta", e);
         }
     }
 
@@ -96,8 +90,7 @@ public class UserRepository {
                 return rs.next() ? rs.getString(1) : null;
             }
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al consultar el sello de seguridad", e);
-            return null;
+            throw new IllegalStateException("Error al consultar el sello de seguridad", e);
         }
     }
 
@@ -170,8 +163,7 @@ public class UserRepository {
                 return rs.next() ? mapProfile(rs) : null;
             }
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al consultar el perfil", e);
-            return null;
+            throw new IllegalStateException("Error al consultar el perfil", e);
         }
     }
 
@@ -191,8 +183,7 @@ public class UserRepository {
         } catch (SQLIntegrityConstraintViolationException e) {
             return RepositoryResult.DUPLICATE;
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error al actualizar los datos de la cuenta", e);
-            return RepositoryResult.ERROR;
+            throw new IllegalStateException("Error al actualizar los datos de la cuenta", e);
         }
     }
 

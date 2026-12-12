@@ -2,6 +2,7 @@
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%@ include file="/WEB-INF/views/template/head.jsp" %>
 <%@ include file="/WEB-INF/views/template/nav.jsp" %>
+<h1 class="visually-hidden">Encuestas</h1>
 <div class="row mt-3 g-4">
     <div class="col-12">
         <%@ include file="/WEB-INF/views/template/message.jsp" %>
@@ -9,9 +10,11 @@
     <div class="col-md-6">
         <div class="card">
             <div class="card-body">
-                <h4 class="card-title text-center mb-3">Acceso</h4>
+                <h2 class="card-title h4 text-center mb-3">Acceso</h2>
                 <form action="${pageContext.request.contextPath}/User/Login" method="post">
                     <input type="hidden" name="_csrf" value="${sessionScope.csrf_token}">
+                    <input type="hidden" name="returnUrl"
+                           value="<c:out value='${empty old.returnUrl ? param.returnUrl : old.returnUrl}'/>">
                     <c:set var="loginEmail" value="${old.form eq 'sign-in' ? old.email : ''}"/>
                     <div class="mb-3">
                         <label class="form-label" for="signInEmail">Correo electrónico</label>
@@ -38,7 +41,7 @@
     <div class="col-md-6">
         <div class="card">
             <div class="card-body">
-                <h4 class="card-title text-center mb-3">Registro</h4>
+                <h2 class="card-title h4 text-center mb-3">Registro</h2>
                 <form action="${pageContext.request.contextPath}/User/Register" method="post">
                     <input type="hidden" name="_csrf" value="${sessionScope.csrf_token}">
                     <c:set var="registerEmail" value="${old.form eq 'sign-up' ? old.email : ''}"/>
@@ -51,12 +54,12 @@
                     <div class="mb-3">
                         <label class="form-label" for="signUpPassword">Contraseña</label>
                         <input class="form-control" type="password" name="password" id="signUpPassword"
-                               autocomplete="new-password" minlength="6" maxlength="50" required>
+                               autocomplete="new-password" minlength="8" maxlength="50" required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="signUpRePassword">Repita contraseña</label>
                         <input class="form-control" type="password" name="re_password" id="signUpRePassword"
-                               autocomplete="new-password" minlength="6" maxlength="50" required
+                               autocomplete="new-password" minlength="8" maxlength="50" required
                                data-match="signUpPassword">
                     </div>
                     <button class="btn btn-primary w-100" type="submit">Registrarse</button>

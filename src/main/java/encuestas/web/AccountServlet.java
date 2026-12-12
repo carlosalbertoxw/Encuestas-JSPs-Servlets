@@ -59,8 +59,9 @@ public class AccountServlet extends BaseServlet {
             return;
         }
         int userId = AuthService.currentUserId(request);
-        if (!app.getAccounts().verifyPassword(userId, password)) {
-            fail(request, response, "ChangeUser", Messages.WRONG_PASSWORD, old);
+        String passwordError = checkPassword(userId, password);
+        if (passwordError != null) {
+            fail(request, response, "ChangeUser", passwordError, old);
             return;
         }
         switch (app.getUsers().updateUserName(userId, userName)) {
@@ -87,8 +88,9 @@ public class AccountServlet extends BaseServlet {
             return;
         }
         int userId = AuthService.currentUserId(request);
-        if (!app.getAccounts().verifyPassword(userId, password)) {
-            fail(request, response, "ChangeEmail", Messages.WRONG_PASSWORD, old);
+        String passwordError = checkPassword(userId, password);
+        if (passwordError != null) {
+            fail(request, response, "ChangeEmail", passwordError, old);
             return;
         }
         String currentEmail = app.getUsers().getUser(userId).getEmail();
@@ -121,14 +123,15 @@ public class AccountServlet extends BaseServlet {
     private void changePassword(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String password = password(request, "password");
         String newPassword = password(request, "new_password");
-        if (!Validation.isPassword(password) || !Validation.isPassword(newPassword)
+        if (!Validation.isPassword(password) || !Validation.isNewPassword(newPassword)
                 || !newPassword.equals(password(request, "re_new_password"))) {
             fail(request, response, "ChangePassword", Messages.VALIDATION_ERROR, Map.of());
             return;
         }
         int userId = AuthService.currentUserId(request);
-        if (!app.getAccounts().verifyPassword(userId, password)) {
-            fail(request, response, "ChangePassword", Messages.WRONG_PASSWORD, Map.of());
+        String passwordError = checkPassword(userId, password);
+        if (passwordError != null) {
+            fail(request, response, "ChangePassword", passwordError, Map.of());
             return;
         }
         // El sello rota y cierra las otras sesiones; la actual se reemite con el sello nuevo.
@@ -148,8 +151,9 @@ public class AccountServlet extends BaseServlet {
             return;
         }
         int userId = AuthService.currentUserId(request);
-        if (!app.getAccounts().verifyPassword(userId, password)) {
-            fail(request, response, "DeleteAccount", Messages.WRONG_PASSWORD, Map.of());
+        String passwordError = checkPassword(userId, password);
+        if (passwordError != null) {
+            fail(request, response, "DeleteAccount", passwordError, Map.of());
             return;
         }
         if (app.getAccounts().deleteAccount(userId)) {
@@ -159,6 +163,15 @@ public class AccountServlet extends BaseServlet {
         } else {
             fail(request, response, "DeleteAccount", Messages.ACCOUNT_DELETE_ERROR, Map.of());
         }
+    }
+
+    /** Mensaje de error si la contraseña actual no es válida, o null si es correcta. */
+    private String checkPassword(int userId, String password) {
+        return switch (app.getAccounts().verifyPassword(userId, password)) {
+            case CORRECT -> null;
+            case LOCKED_OUT -> Messages.ACCOUNT_LOCKED;
+            case INCORRECT -> Messages.WRONG_PASSWORD;
+        };
     }
 
     /** Vuelve al formulario con un mensaje y los valores no sensibles que se escribieron. */

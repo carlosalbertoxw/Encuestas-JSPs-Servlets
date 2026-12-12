@@ -13,42 +13,49 @@ class AccountLockoutTest {
 
     private void fail(String email, int times) {
         for (int i = 0; i < times; i++) {
-            lockout.recordFailure(email);
+            lockout.tryRegisterAttempt(email);
         }
     }
 
     @Test
     void locksAfterFiveFailures() {
         fail("c@c.c", AccountLockout.MAX_ATTEMPTS - 1);
-        assertFalse(lockout.isLocked("c@c.c"));
-        fail("c@c.c", 1);
-        assertTrue(lockout.isLocked("c@c.c"));
+        assertTrue(lockout.tryRegisterAttempt("c@c.c"));
+        assertFalse(lockout.tryRegisterAttempt("c@c.c"));
     }
 
     @Test
     void lockIsCaseInsensitiveOnEmail() {
         fail("C@C.C", AccountLockout.MAX_ATTEMPTS);
-        assertTrue(lockout.isLocked("c@c.c"));
+        assertFalse(lockout.tryRegisterAttempt("c@c.c"));
     }
 
     @Test
     void resetClearsFailures() {
         fail("c@c.c", AccountLockout.MAX_ATTEMPTS);
         lockout.reset("c@c.c");
-        assertFalse(lockout.isLocked("c@c.c"));
+        assertTrue(lockout.tryRegisterAttempt("c@c.c"));
     }
 
     @Test
     void otherAccountsAreNotAffected() {
         fail("c@c.c", AccountLockout.MAX_ATTEMPTS);
-        assertFalse(lockout.isLocked("a@a.a"));
+        assertTrue(lockout.tryRegisterAttempt("a@a.a"));
     }
 
     @Test
     void lockExpiresWithTheWindow() {
         fail("c@c.c", AccountLockout.MAX_ATTEMPTS);
         store.advance(AccountLockout.WINDOW.plus(Duration.ofSeconds(1)));
-        assertFalse(lockout.isLocked("c@c.c"));
+        assertTrue(lockout.tryRegisterAttempt("c@c.c"));
+    }
+
+    @Test
+    void keyFitsTheColumnAndHidesTheEmail() {
+        lockout.tryRegisterAttempt("a".repeat(64) + "@" + "b".repeat(189));
+        String key = store.keys().iterator().next();
+        assertTrue(key.length() <= 191);
+        assertFalse(key.contains("aaaa"));
     }
 
     @Test

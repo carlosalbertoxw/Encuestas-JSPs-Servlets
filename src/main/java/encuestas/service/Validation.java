@@ -9,8 +9,8 @@ import java.util.regex.Pattern;
  */
 public final class Validation {
 
-    /** Política de contraseñas: mínimo 6, máximo 50. */
-    public static final int PASSWORD_MIN = 6;
+    /** Política de contraseñas: mínimo 8 (solo para las nuevas), máximo 50. */
+    public static final int PASSWORD_MIN = 8;
     public static final int PASSWORD_MAX = 50;
 
     /** Longitud máxima de una dirección de correo válida. */
@@ -18,14 +18,20 @@ public final class Validation {
     // Dominio como etiquetas separadas por puntos: sin cuantificadores ambiguos, así una entrada
     // maliciosa no dispara retroceso exponencial (ReDoS).
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s.]+(?:\\.[^@\\s.]+)+$");
+    private static final Pattern LOCAL_PATH = Pattern.compile("^/(?![/\\\\])[^\\p{Cntrl}]*$");
     private static final Pattern USER_NAME = Pattern.compile("^[0-9a-zA-Z-]+$");
 
     public static boolean isEmail(String value) {
         return value != null && !value.isEmpty() && value.length() <= EMAIL_MAX && EMAIL.matcher(value).matches();
     }
 
-    /** Misma política para las contraseñas nuevas y para las que se escriben al entrar. */
+    /** Contraseña ya existente: sin mínimo, porque pudo crearse con una política anterior. */
     public static boolean isPassword(String value) {
+        return hasLength(value, 1, PASSWORD_MAX);
+    }
+
+    /** Contraseña que se va a guardar (registro, cambio o restablecimiento). */
+    public static boolean isNewPassword(String value) {
         return hasLength(value, PASSWORD_MIN, PASSWORD_MAX);
     }
 
@@ -60,6 +66,15 @@ public final class Validation {
 
     public static boolean hasLength(String value, int min, int max) {
         return value != null && value.length() >= min && value.length() <= max;
+    }
+
+    /**
+     * Ruta de esta misma aplicación a la que se puede redirigir. Descarta las URL absolutas y las
+     * que el navegador trataría como tales ({@code //sitio}, {@code /\sitio} o con caracteres de
+     * control, que ignora): si no, un enlace preparado podría enviar al usuario a otro sitio.
+     */
+    public static boolean isLocalPath(String value) {
+        return value != null && LOCAL_PATH.matcher(value).matches();
     }
 
     public static Integer parseInt(String value) {

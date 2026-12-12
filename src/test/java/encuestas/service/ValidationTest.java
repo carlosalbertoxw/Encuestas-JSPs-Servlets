@@ -26,10 +26,23 @@ class ValidationTest {
 
     @Test
     void passwordPolicy() {
+        assertTrue(Validation.isNewPassword("12345678"));
+        assertFalse(Validation.isNewPassword("1234567"));
+        assertFalse(Validation.isNewPassword("a".repeat(51)));
+        // Las contraseñas anteriores al mínimo actual siguen sirviendo para entrar.
         assertTrue(Validation.isPassword("123456"));
-        assertFalse(Validation.isPassword("12345"));
         assertFalse(Validation.isPassword(""));
         assertFalse(Validation.isPassword("a".repeat(51)));
+    }
+
+    @Test
+    void localPathsNeverLeaveTheSite() {
+        assertTrue(Validation.isLocalPath("/Answer/Add/3"));
+        assertTrue(Validation.isLocalPath("/User/Index?profile=demo&p=2"));
+        for (String url : new String[]{null, "", "Poll/Index", "https://x.example/", "//x.example/", "/\\x.example/",
+            "/\t/x.example/", "/Poll\r\nX: y"}) {
+            assertFalse(Validation.isLocalPath(url), url);
+        }
     }
 
     @Test

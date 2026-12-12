@@ -16,7 +16,7 @@ import java.util.logging.Logger;
 /**
  * Gestión de las claves con las que se firman los tokens de correo cuando no hay un
  * secreto configurado: las persiste en un archivo (una por línea, {@code epochMillis:base64})
- * para que los enlaces sobrevivan a los reinicios, rota la clave activa cada 90 días y
+ * para que los enlaces sobrevivan a los reinicios, rota la clave activa al arrancar si supera los 90 días y
  * conserva las últimas para seguir validando los tokens emitidos con ellas.
  */
 public final class TokenKeyStore {

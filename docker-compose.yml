@@ -53,12 +53,14 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_STARTTLS: "false"
-      # Con APP_TOKEN_SECRET vacío, la app genera y rota sus claves de firma en
+      # Con APP_TOKEN_SECRET vacío, la app genera y rota (al arrancar) sus claves de firma en
       # APP_KEYS_DIR (persistido en el volumen web-keys).
       APP_TOKEN_SECRET: ${APP_TOKEN_SECRET:-}
       APP_KEYS_DIR: /var/lib/encuestas
       # Proxies inversos de confianza (IPs o CIDR); vacío = se ignoran las cabeceras X-Forwarded-*.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # Redirección de http a https (ver .env.example).
+      FORCE_HTTPS: ${FORCE_HTTPS:-false}
     ports:
       - "${WEB_PORT:-8080}:8080"
     volumes:

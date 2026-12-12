@@ -5,7 +5,7 @@
 <div class="row justify-content-center mt-3">
     <div class="col-md-8 col-lg-6">
         <%@ include file="/WEB-INF/views/template/message.jsp" %>
-        <h4 class="text-center mb-3"><c:out value="${title}"/></h4>
+        <h1 class="h4 text-center mb-3"><c:out value="${title}"/></h1>
         <c:choose>
             <c:when test="${not empty token}">
                 <div class="card">
@@ -16,12 +16,12 @@
                             <div class="mb-3">
                                 <label class="form-label" for="newPassword">Nueva contraseña</label>
                                 <input class="form-control" type="password" name="new_password" id="newPassword"
-                                       autocomplete="new-password" minlength="6" maxlength="50" required>
+                                       autocomplete="new-password" minlength="8" maxlength="50" required>
                             </div>
                             <div class="mb-3">
                                 <label class="form-label" for="reNewPassword">Repita nueva contraseña</label>
                                 <input class="form-control" type="password" name="re_new_password" id="reNewPassword"
-                                       autocomplete="new-password" minlength="6" maxlength="50" required
+                                       autocomplete="new-password" minlength="8" maxlength="50" required
                                        data-match="newPassword">
                             </div>
                             <button class="btn btn-primary w-100" type="submit">Restablecer contraseña</button>

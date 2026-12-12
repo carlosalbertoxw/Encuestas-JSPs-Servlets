@@ -8,11 +8,12 @@ import java.time.Duration;
  */
 public interface AttemptCounterStore {
 
-    /** Intentos registrados para la clave dentro de su ventana vigente. */
-    int count(String key, Duration window);
-
-    /** Registra un intento; si la ventana anterior caducó, empieza una nueva. */
-    void increment(String key, Duration window);
+    /**
+     * Registra un intento (si la ventana anterior caducó, empieza una nueva) y devuelve cuántos
+     * van en la ventana vigente. Contar después de registrar evita que varias peticiones
+     * simultáneas lean el mismo valor y superen juntas el límite.
+     */
+    int increment(String key, Duration window);
 
     void reset(String key);
 }

@@ -41,7 +41,7 @@ public class AuthService {
     }
 
     public LoginResult login(HttpServletRequest request, String email, String password) {
-        if (lockout.isLocked(email)) {
+        if (!lockout.tryRegisterAttempt(email)) {
             LOGGER.log(Level.WARNING, "Inicio de sesión bloqueado por exceso de intentos desde {0}",
                     request.getRemoteAddr());
             return LoginResult.LOCKED_OUT;
@@ -57,7 +57,6 @@ public class AuthService {
         }
 
         if (outcome == PasswordService.Outcome.FAILED) {
-            lockout.recordFailure(email);
             // El correo no se registra: es un dato personal y lo escribe quien intenta entrar.
             LOGGER.log(Level.WARNING, "Intento de inicio de sesión fallido (usuario {0}) desde {1}",
                     new Object[]{profile == null ? "-" : profile.getUser().getId(), request.getRemoteAddr()});

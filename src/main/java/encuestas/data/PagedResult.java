@@ -46,9 +46,13 @@ public class PagedResult<T> {
         return page < getTotalPages();
     }
 
-    /** Corrige una página fuera de rango recibida en la URL. */
-    public static int normalizePage(int page) {
-        return Math.max(page, 1);
+    /**
+     * Corrige una página fuera de rango recibida en la URL: antes de la primera se muestra la
+     * primera y después de la última, la última.
+     */
+    public static int normalizePage(int page, int pageSize, long totalCount) {
+        int lastPage = Math.max(1, (int) Math.ceil((double) totalCount / pageSize));
+        return Math.clamp(page, 1, lastPage);
     }
 
     public static int normalizePageSize(int pageSize) {

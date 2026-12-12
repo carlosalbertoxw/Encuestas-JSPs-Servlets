@@ -1,5 +1,6 @@
 package encuestas.web;
 
+import encuestas.data.AnswerSummary;
 import encuestas.data.PagedResult;
 import encuestas.infrastructure.App;
 import encuestas.model.Answer;
@@ -11,6 +12,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Locale;
+import java.util.Map;
 
 /** Respuestas a las encuestas ({@code /Answer/...}): responder y ver las recibidas. */
 public class AnswerServlet extends BaseServlet {
@@ -30,20 +33,30 @@ public class AnswerServlet extends BaseServlet {
             notFound(response);
             return;
         }
+        showForm(request, response, poll);
+    }
+
+    private void showForm(HttpServletRequest request, HttpServletResponse response, Poll poll)
+            throws ServletException, IOException {
         request.setAttribute("poll", poll);
         forward(request, response, "session/answerForm.jsp", "Responder encuesta");
     }
 
-    private void add(HttpServletRequest request, HttpServletResponse response, int id) throws IOException {
-        if (id < 1 || app.getPolls().getPollById(id) == null) {
+    private void add(HttpServletRequest request, HttpServletResponse response, int id)
+            throws ServletException, IOException {
+        Poll poll = id < 1 ? null : app.getPolls().getPollById(id);
+        if (poll == null) {
             notFound(response);
             return;
         }
         Integer stars = Validation.parseInt(request.getParameter("stars"));
         String comment = request.getParameter("comment");
         if (!Validation.isStars(stars) || !Validation.isComment(comment)) {
-            setFlash(request, Messages.VALIDATION_ERROR);
-            redirect(request, response, "/Answer/Add/" + id);
+            // Se vuelve a mostrar el formulario con lo escrito.
+            request.setAttribute("message", Messages.VALIDATION_ERROR);
+            request.setAttribute("old", Map.of("stars", stars == null ? "" : stars.toString(),
+                    "comment", comment == null ? "" : comment));
+            showForm(request, response, poll);
             return;
         }
         Answer answer = new Answer();
@@ -70,6 +83,9 @@ public class AnswerServlet extends BaseServlet {
         request.setAttribute("pollId", id);
         request.setAttribute("result",
                 app.getAnswers().getAnswersForPoll(id, pageNumber(request), PagedResult.DEFAULT_PAGE_SIZE));
+        AnswerSummary summary = app.getAnswers().getSummaryForPoll(id);
+        request.setAttribute("summary", summary);
+        request.setAttribute("average", String.format(Locale.ROOT, "%.1f", summary.getAverage()));
         forward(request, response, "session/answers.jsp", "Respuestas: " + poll.getTitle());
     }
 }

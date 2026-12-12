@@ -11,7 +11,7 @@ import javax.sql.DataSource;
 /**
  * Contadores en la tabla {@code a_attempt_counters}. El incremento es una sola sentencia
  * atómica (INSERT … ON DUPLICATE KEY UPDATE), así que dos réplicas no pierden intentos.
- * {@code DatabaseCleanup} borra las filas caducadas.
+ * {@code BackgroundJobs} borra las filas caducadas.
  */
 public class DbAttemptCounterStore implements AttemptCounterStore {
 
@@ -22,23 +22,7 @@ public class DbAttemptCounterStore implements AttemptCounterStore {
     }
 
     @Override
-    public int count(String key, Duration window) {
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(
-                     "SELECT ac_count FROM a_attempt_counters "
-                             + "WHERE ac_key=? AND ac_window_start > UTC_TIMESTAMP() - INTERVAL ? SECOND")) {
-            statement.setString(1, key);
-            statement.setLong(2, window.toSeconds());
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? rs.getInt(1) : 0;
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("No se pudo leer el contador de intentos", e);
-        }
-    }
-
-    @Override
-    public void increment(String key, Duration window) {
+    public int increment(String key, Duration window) {
         // MySQL evalúa las asignaciones en orden: ac_count se calcula con la ventana anterior.
         String sql = "INSERT INTO a_attempt_counters(ac_key, ac_count, ac_window_start) VALUES(?, 1, UTC_TIMESTAMP()) "
                 + "ON DUPLICATE KEY UPDATE "
@@ -46,11 +30,17 @@ public class DbAttemptCounterStore implements AttemptCounterStore {
                 + "ac_window_start = IF(ac_window_start > UTC_TIMESTAMP() - INTERVAL ? SECOND, "
                 + "ac_window_start, UTC_TIMESTAMP())";
         try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+             PreparedStatement statement = connection.prepareStatement(sql);
+             PreparedStatement count = connection.prepareStatement(
+                     "SELECT ac_count FROM a_attempt_counters WHERE ac_key=?")) {
             statement.setString(1, key);
             statement.setLong(2, window.toSeconds());
             statement.setLong(3, window.toSeconds());
             statement.executeUpdate();
+            count.setString(1, key);
+            try (ResultSet rs = count.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 1;
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("No se pudo registrar el intento", e);
         }

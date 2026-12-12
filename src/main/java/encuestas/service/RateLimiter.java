@@ -22,11 +22,6 @@ public class RateLimiter {
 
     /** Registra la petición y devuelve true si está permitida dentro de la ventana actual. */
     public boolean tryAcquire(String key) {
-        String fullKey = prefix + ":" + key;
-        if (store.count(fullKey, window) >= permitLimit) {
-            return false;
-        }
-        store.increment(fullKey, window);
-        return true;
+        return store.increment(prefix + ":" + key, window) <= permitLimit;
     }
 }
