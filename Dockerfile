@@ -20,7 +20,11 @@ FROM tomcat:11.0-jre25-temurin
 # (useSendfile="off" porque sendfile omite la compresión de los archivos estáticos.)
 # También se aplican los parches de seguridad del sistema base y se eliminan las apps de
 # ejemplo de Tomcat (webapps.dist), que no se usan.
+# La base Ubuntu 26.04 trae Pebble (/usr/bin/pebble), un gestor de servicios en Go que no
+# pertenece a ningún paquete (apt-get upgrade no lo actualiza) y que Tomcat no usa: se
+# elimina para no arrastrar las vulnerabilidades de su runtime de Go.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* && \
+    rm -rf /usr/bin/pebble /var/lib/pebble && \
     sed -i 's|<Connector port="8080" protocol="HTTP/1.1"|<Connector port="8080" protocol="HTTP/1.1"\n               compression="on" useSendfile="false"|' /usr/local/tomcat/conf/server.xml && \
     rm -rf /usr/local/tomcat/webapps/* /usr/local/tomcat/webapps.dist && \
     mkdir -p /var/lib/encuestas && \
